@@ -51,7 +51,8 @@ Send this header:
 Authorization: Bearer <HERMES_API_TOKEN>
 ```
 
-The available tools match the cloud deployment:
+The available tools match the cloud deployment (13 tools; see the README
+[MCP Tools](../README.md#mcp-tools) section for what each one does):
 
 ```text
 recent_events
@@ -59,10 +60,18 @@ recall_events
 timeline
 context_pack
 project_status
+get_event
+entity_context
 memory_status
+core_memory
 capture_event
 link_source
+save_checkpoint
+update_core_memory
 ```
+
+`capture_event`, `link_source`, `save_checkpoint` and `update_core_memory` write, so they need
+write access (`memory:write`, and `HERMES_ALLOW_REMOTE_WRITES=true` on the server).
 
 ## Stdio Through Tailscale SSH
 

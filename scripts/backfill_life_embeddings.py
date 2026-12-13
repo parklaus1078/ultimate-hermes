@@ -1,4 +1,12 @@
 #!/usr/bin/env python3
+"""Backfill chunked pgvector embeddings for Life Archive events (Python path).
+
+Preferred: `npm run cli -- life embed-backfill` (Node, same chunker, retry queue). This script
+chunks each event exactly like the Node server (chunk_event_text), embeds the chunks with
+embed_many and stores them with replace_event_embeddings. Only events without a current
+embedding (same model and content hash) are processed; each event is its own transaction, and a
+failure is rolled back, reported and skipped.
+"""
 from __future__ import annotations
 
 import argparse
@@ -15,21 +23,16 @@ from hermes_plugins.life_archive.embeddings import (  # noqa: E402
     DEFAULT_EMBEDDING_DIMENSIONS,
     DEFAULT_EMBEDDING_MODEL,
     EmbeddingConfig,
+    chunk_event_text,
     create_embedding_provider,
-    event_embedding_text,
-    stable_hash,
 )
 
 
 @dataclass
 class WorkItem:
     event: dict
-    text: str
+    chunks: list[str]
     content_hash: str
-
-
-def chunks(items: list[WorkItem], size: int) -> list[list[WorkItem]]:
-    return [items[index : index + size] for index in range(0, len(items), size)]
 
 
 def build_work(
@@ -37,14 +40,12 @@ def build_work(
     events: list[dict],
     *,
     model: str,
-    max_chars: int,
     force: bool,
 ) -> tuple[list[WorkItem], int]:
     work: list[WorkItem] = []
     skipped = 0
     for event in events:
-        text = event_embedding_text(event, max_chars=max_chars)
-        content_hash = stable_hash(text)
+        content_hash, chunks = chunk_event_text(event)
         if not force and db.embedding_exists(
             event_id=event["id"],
             embedding_model=model,
@@ -52,7 +53,7 @@ def build_work(
         ):
             skipped += 1
             continue
-        work.append(WorkItem(event=event, text=text, content_hash=content_hash))
+        work.append(WorkItem(event=event, chunks=chunks, content_hash=content_hash))
     return work, skipped
 
 
@@ -67,7 +68,7 @@ def main() -> int:
     parser.add_argument("--branch", default="", help="Optional metadata->>'llm_wiki_branch' filter.")
     parser.add_argument("--limit", type=int, default=1000)
     parser.add_argument("--batch-size", type=int, default=int(os.environ.get("LIFE_ARCHIVE_EMBEDDING_BATCH_SIZE") or 64))
-    parser.add_argument("--max-chars", type=int, default=int(os.environ.get("LIFE_ARCHIVE_EMBEDDING_MAX_CHARS") or 20000))
+    parser.add_argument("--max-chars", type=int, default=20000, help="Ignored: events are chunked instead of truncated.")
     parser.add_argument("--include-legal", action="store_true", help="Include legal_sensitive records. Default excludes them.")
     parser.add_argument("--force", action="store_true", help="Regenerate even when the current content_hash already exists.")
     parser.add_argument("--dry-run", action="store_true")
@@ -78,7 +79,6 @@ def main() -> int:
         model=args.model,
         dimensions=args.dimensions,
         batch_size=args.batch_size,
-        max_chars=args.max_chars,
     )
     provider = create_embedding_provider(embedding_config)
     db = LifeArchiveDB(LifeArchiveConfig(database_url=args.database_url))
@@ -94,13 +94,13 @@ def main() -> int:
         db,
         events,
         model=provider.model,
-        max_chars=args.max_chars,
         force=args.force,
     )
 
     print(f"eligible_events={len(events)}")
     print(f"already_current={skipped}")
     print(f"to_embed={len(work)}")
+    print(f"chunks={sum(len(item.chunks) for item in work)}")
     print(f"provider={args.provider}")
     print(f"model={provider.model}")
     print(f"dimensions={provider.dimensions}")
@@ -126,21 +126,33 @@ def main() -> int:
         )
 
     embedded = 0
-    for batch in chunks(work, max(1, args.batch_size)):
-        vectors = provider.embed_many([item.text for item in batch])
-        for item, vector in zip(batch, vectors):
-            db.upsert_event_embedding(
+    failed = 0
+    for item in work:
+        try:
+            vectors = []
+            for start in range(0, len(item.chunks), max(1, args.batch_size)):
+                vectors.extend(provider.embed_many(item.chunks[start : start + max(1, args.batch_size)]))
+            db.replace_event_embeddings(
                 event_id=item.event["id"],
                 embedding_model=provider.model,
-                embedding=vector,
                 content_hash=item.content_hash,
+                vectors=vectors,
                 sensitivity=item.event.get("sensitivity") or "personal",
             )
             embedded += 1
-        print(f"embedded={embedded}/{len(work)}")
+        except Exception as error:  # noqa: BLE001 - one event must not stop the backfill
+            failed += 1
+            try:
+                if db.conn is not None:
+                    db.conn.rollback()
+            except Exception:
+                pass
+            print(f"failed event={item.event['id']} error={type(error).__name__}", file=sys.stderr)
+        if (embedded + failed) % 25 == 0:
+            print(f"embedded={embedded}/{len(work)} failed={failed}")
     db.close()
-    print(f"done embedded={embedded} skipped={skipped}")
-    return 0
+    print(f"done embedded={embedded} failed={failed} skipped={skipped}")
+    return 0 if failed == 0 else 1
 
 
 if __name__ == "__main__":

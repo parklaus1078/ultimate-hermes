@@ -5,6 +5,7 @@ import { registerApprovals } from "./commands/approvals.js";
 import { registerCapture } from "./commands/capture.js";
 import { registerDoc } from "./commands/doc.js";
 import { registerEmbeddings } from "./commands/embeddings.js";
+import { registerLife } from "./commands/life.js";
 import { registerRecall } from "./commands/recall.js";
 import { registerReview } from "./commands/review.js";
 import { registerSecrets } from "./commands/secrets.js";
@@ -30,6 +31,7 @@ registerEmbeddings(program);
 registerSecrets(program);
 registerApprovals(program);
 registerSync(program);
+registerLife(program);
 
 try {
   await program.parseAsync(process.argv);

@@ -38,7 +38,9 @@ export type EntityType =
   | "incident"
   | "evidence"
   | "repository"
-  | "service";
+  | "service"
+  | "tool"
+  | "concept";
 
 export type ExternalSystem =
   | "linear"

@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Weekly Life Archive recall evaluation (macOS launchd), Mondays 09:00 local time.
+  Install: replace __REPO__ and __HOME__ with absolute paths, copy to
+  ~/Library/LaunchAgents/com.life-archive.eval.plist and run
+  `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.life-archive.eval.plist`.
+  Prerequisites: docs/recall-evaluation.md (CLI wrapper, ~/.hermes/.env, logged-in claude).
+  AGENT=codex additionally needs LIFE_ARCHIVE_EVAL_ALLOW_SANDBOXED_AGENT=1 (it cannot run tool-less).
+  The script itself logs to ~/.hermes/logs/life-archive-eval.log.
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.life-archive.eval</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/bash</string>
+    <string>__REPO__/scripts/life_archive_weekly_eval.sh</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>__HOME__/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
+    <key>LIFE_ARCHIVE_CLI</key>
+    <string>__HOME__/.hermes/bin/life-archive-cli</string>
+    <key>AGENT</key>
+    <string>claude</string>
+  </dict>
+  <key>StartCalendarInterval</key>
+  <dict>
+    <key>Weekday</key>
+    <integer>1</integer>
+    <key>Hour</key>
+    <integer>9</integer>
+    <key>Minute</key>
+    <integer>0</integer>
+  </dict>
+  <key>RunAtLoad</key>
+  <false/>
+</dict>
+</plist>

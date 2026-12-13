@@ -40,8 +40,13 @@ def main() -> int:
     recall = provider.handle_tool_call("life_recall", {"query": "smoke test decision", "limit": 3})
     print(recall)
     parsed = json.loads(recall)
+    # Recall returns summaries only (no body); the full record comes from life_get_event.
+    event_id = (json.loads(capture).get("event") or {}).get("id", "")
+    detail = json.loads(provider.handle_tool_call("life_get_event", {"id": event_id})) if event_id else {}
+    print(json.dumps(detail, ensure_ascii=False, default=str))
     provider.shutdown()
-    return 0 if parsed.get("count", 0) >= 1 else 1
+    has_body = bool((detail.get("event") or {}).get("body"))
+    return 0 if parsed.get("count", 0) >= 1 and has_body else 1
 
 
 if __name__ == "__main__":

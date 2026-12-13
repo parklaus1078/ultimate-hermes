@@ -1,3 +1,5 @@
+from .db import EDGE_RELATIONS
+
 LIFE_CAPTURE_SCHEMA = {
     "name": "life_capture",
     "description": (
@@ -32,6 +34,31 @@ LIFE_CAPTURE_SCHEMA = {
             "external_system": {"type": "string", "description": "Optional external system name, e.g. linear/notion/gmail."},
             "external_id": {"type": "string", "description": "Optional external object ID."},
             "external_url": {"type": "string", "description": "Optional external object URL."},
+            "supersedes": {
+                "type": "string",
+                "description": (
+                    "Id of the event this one replaces (corrected or updated version). The old event "
+                    "stays but recall returns only the newest version; its sources are inherited. "
+                    "Fails with a conflict if that event was already superseded: supersede the head."
+                ),
+            },
+            "relates_to": {
+                "type": "array",
+                "maxItems": 20,
+                "description": "Edges from the new event to existing events.",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "id": {"type": "string", "description": "Target life_event ID."},
+                        "relation": {
+                            "type": "string",
+                            "enum": list(EDGE_RELATIONS),
+                            "description": "Relation, default relates_to.",
+                        },
+                    },
+                    "required": ["id"],
+                },
+            },
         },
         "required": ["action", "title"],
     },
@@ -40,7 +67,8 @@ LIFE_CAPTURE_SCHEMA = {
 LIFE_RECALL_SCHEMA = {
     "name": "life_recall",
     "description": (
-        "Recall durable personal/project history from the Postgres life archive. "
+        "Recall durable personal/project history from the Postgres life archive (summaries and ids; "
+        "call life_get_event for the full body). "
         "Use before answering questions about past decisions, project history, documents, "
         "incidents, legal-sensitive timelines, troubleshooting, or user preferences."
     ),
@@ -52,6 +80,10 @@ LIFE_RECALL_SCHEMA = {
             "project": {"type": "string", "description": "Optional project/workstream filter."},
             "sensitivity": {"type": "string", "description": "Optional sensitivity filter."},
             "limit": {"type": "integer", "description": "Max results, default 10."},
+            "include_history": {
+                "type": "boolean",
+                "description": "Also return superseded (older) versions. Default: current versions only.",
+            },
         },
         "required": ["query"],
     },
@@ -66,6 +98,10 @@ LIFE_TIMELINE_SCHEMA = {
             "topic": {"type": "string", "description": "Topic to reconstruct."},
             "project": {"type": "string", "description": "Optional project/workstream filter."},
             "limit": {"type": "integer", "description": "Max timeline events, default 50."},
+            "include_history": {
+                "type": "boolean",
+                "description": "Also return superseded (older) versions. Default: current versions only.",
+            },
         },
         "required": ["topic"],
     },
@@ -87,6 +123,27 @@ LIFE_LINK_SOURCE_SCHEMA = {
     },
 }
 
+LIFE_GET_EVENT_SCHEMA = {
+    "name": "life_get_event",
+    "description": (
+        "Fetch one life archive event by id with its full body and its sources. Recall, timeline "
+        "and project status return summaries only; use this for the detail. Works for superseded "
+        "versions (superseded_by and head_id point at the current one). Archived events return "
+        "metadata only."
+    ),
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "id": {"type": "string", "description": "life_event ID (life_evt_...)."},
+            "include_sources": {
+                "type": "boolean",
+                "description": "Also return the linked sources. Default true.",
+            },
+        },
+        "required": ["id"],
+    },
+}
+
 LIFE_PROJECT_STATUS_SCHEMA = {
     "name": "life_project_status",
     "description": "Summarize current and historical project state from durable memory.",
@@ -95,6 +152,10 @@ LIFE_PROJECT_STATUS_SCHEMA = {
         "properties": {
             "project": {"type": "string", "description": "Project/workstream name."},
             "limit": {"type": "integer", "description": "Max recent events, default 20."},
+            "include_history": {
+                "type": "boolean",
+                "description": "Also return superseded (older) versions. Default: current versions only.",
+            },
         },
         "required": ["project"],
     },
@@ -106,5 +167,6 @@ TOOL_SCHEMAS = [
     LIFE_TIMELINE_SCHEMA,
     LIFE_LINK_SOURCE_SCHEMA,
     LIFE_PROJECT_STATUS_SCHEMA,
+    LIFE_GET_EVENT_SCHEMA,
 ]
 

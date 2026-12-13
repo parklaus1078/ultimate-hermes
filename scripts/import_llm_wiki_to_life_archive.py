@@ -43,6 +43,7 @@ VALID_EVENT_TYPES = {
     "system",
     "source",
     "project_update",
+    "checkpoint",
 }
 
 

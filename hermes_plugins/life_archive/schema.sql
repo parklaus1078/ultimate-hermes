@@ -1,3 +1,11 @@
+-- FROZEN at the Node migration 0002_life_archive.sql baseline. Do not add new tables or
+-- columns here: src/db/migrations/*.sql (Node) own the live schema. The plugin feature-detects
+-- later additions (e.g. 0008 life_recall_hits.tool/rank/fusion/filters, 0009
+-- life_embeddings.chunk_index/chunk_count + life_embedding_jobs). On a database migrated past
+-- 0009 the 4-column life_embeddings unique key below no longer exists (CREATE TABLE IF NOT
+-- EXISTS leaves the live table untouched); the plugin then uses the 5-column chunk key.
+-- A least-privilege runtime role cannot run this DDL; apply_schema() ignores that error.
+
 CREATE EXTENSION IF NOT EXISTS pg_trgm;
 CREATE EXTENSION IF NOT EXISTS vector;
 

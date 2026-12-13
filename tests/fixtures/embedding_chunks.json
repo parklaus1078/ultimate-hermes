@@ -1,0 +1,265 @@
+{
+  "description": "Generated from src/remote/embeddingChunks.ts; asserted by tests/unit/embedding-pipeline.test.ts and tests/life_archive/test_embedding_chunks_unit.py. Text values are either a string, null, or {repeat, count}.",
+  "cases": [
+    {
+      "name": "short",
+      "event": {
+        "title": "Short decision",
+        "type": "decision",
+        "summary": "We chose reciprocal rank fusion.",
+        "body": "Body text."
+      },
+      "contentHash": "dc9816323a2f19d8e8c9f0dff379fb6a72531d110ecba1c4c30a1c8e9e319ce1",
+      "chunkCount": 1,
+      "chunks": [
+        {
+          "length": 95,
+          "head": "Title: Short decision\nType: decision\nSum"
+        }
+      ]
+    },
+    {
+      "name": "null summary and body",
+      "event": {
+        "title": "Bare title",
+        "type": "event",
+        "summary": null,
+        "body": null
+      },
+      "contentHash": "07d11a5958d800218c6a09ffc43e50bf810e29525c828320f803727faab74eff",
+      "chunkCount": 1,
+      "chunks": [
+        {
+          "length": 46,
+          "head": "Title: Bare title\nType: event\nSummary: \n"
+        }
+      ]
+    },
+    {
+      "name": "long ascii",
+      "event": {
+        "title": "Long ASCII document",
+        "type": "document",
+        "summary": {
+          "repeat": "Summary sentence. ",
+          "count": 34
+        },
+        "body": {
+          "repeat": "The archive keeps durable memories. Recall fuses ranked lists.\nAnother line follows here.\n\nNew paragraph with words ",
+          "count": 60
+        }
+      },
+      "contentHash": "83e1e10310fe4f239ae431739e2e46c6e3a5cdc33272d1bf3f1e5887a67253c4",
+      "chunkCount": 5,
+      "chunks": [
+        {
+          "length": 2168,
+          "head": "Title: Long ASCII document\nType: documen"
+        },
+        {
+          "length": 2161,
+          "head": "Title: Long ASCII document\nType: documen"
+        },
+        {
+          "length": 2161,
+          "head": "Title: Long ASCII document\nType: documen"
+        },
+        {
+          "length": 2161,
+          "head": "Title: Long ASCII document\nType: documen"
+        },
+        {
+          "length": 1954,
+          "head": "Title: Long ASCII document\nType: documen"
+        }
+      ]
+    },
+    {
+      "name": "long korean",
+      "event": {
+        "title": "프로젝트 계획",
+        "type": "project",
+        "summary": "임베딩과 검색 품질 개선",
+        "body": {
+          "repeat": "프로젝트 계획을 정리했다. 다음 단계는 임베딩 백필이다.\n",
+          "count": 200
+        }
+      },
+      "contentHash": "855840121cffa511f699d9b10a094f61ddca4b9428a6d0c6e84fb2f61f021a22",
+      "chunkCount": 5,
+      "chunks": [
+        {
+          "length": 1669,
+          "head": "Title: 프로젝트 계획\nType: project\nSummary: 임베"
+        },
+        {
+          "length": 1645,
+          "head": "Title: 프로젝트 계획\nType: project\nSummary: 임베"
+        },
+        {
+          "length": 1645,
+          "head": "Title: 프로젝트 계획\nType: project\nSummary: 임베"
+        },
+        {
+          "length": 1645,
+          "head": "Title: 프로젝트 계획\nType: project\nSummary: 임베"
+        },
+        {
+          "length": 941,
+          "head": "Title: 프로젝트 계획\nType: project\nSummary: 임베"
+        }
+      ]
+    },
+    {
+      "name": "no separators",
+      "event": {
+        "title": "Dense",
+        "type": "research",
+        "summary": null,
+        "body": {
+          "repeat": "가",
+          "count": 5000
+        }
+      },
+      "contentHash": "f051158dcf928dcc67ae26eaa21dc53e2ff414cb99754af9168d43f026d4f6ae",
+      "chunkCount": 4,
+      "chunks": [
+        {
+          "length": 1655,
+          "head": "Title: Dense\nType: research\nSummary: \nBo"
+        },
+        {
+          "length": 1655,
+          "head": "Title: Dense\nType: research\nSummary: \nBo"
+        },
+        {
+          "length": 1655,
+          "head": "Title: Dense\nType: research\nSummary: \nBo"
+        },
+        {
+          "length": 855,
+          "head": "Title: Dense\nType: research\nSummary: \nBo"
+        }
+      ]
+    },
+    {
+      "name": "surrogate pairs",
+      "event": {
+        "title": "Emoji",
+        "type": "event",
+        "summary": {
+          "repeat": "😀",
+          "count": 300
+        },
+        "body": {
+          "repeat": "😀",
+          "count": 3000
+        }
+      },
+      "contentHash": "c708247061f613dff4121cc62d1523fdde61ccc6c126080bdd7e6083fb994550",
+      "chunkCount": 5,
+      "chunks": [
+        {
+          "length": 2152,
+          "head": "Title: Emoji\nType: event\nSummary: 😀😀😀"
+        },
+        {
+          "length": 2152,
+          "head": "Title: Emoji\nType: event\nSummary: 😀😀😀"
+        },
+        {
+          "length": 2152,
+          "head": "Title: Emoji\nType: event\nSummary: 😀😀😀"
+        },
+        {
+          "length": 2152,
+          "head": "Title: Emoji\nType: event\nSummary: 😀😀😀"
+        },
+        {
+          "length": 952,
+          "head": "Title: Emoji\nType: event\nSummary: 😀😀😀"
+        }
+      ]
+    },
+    {
+      "name": "capped at 16",
+      "event": {
+        "title": "Huge",
+        "type": "document",
+        "summary": "big",
+        "body": {
+          "repeat": "word ",
+          "count": 9000
+        }
+      },
+      "contentHash": "19f34b29d1fbc35e7db0ebf93f76050c402af5aa3a2ad4460a53454bb7994488",
+      "chunkCount": 16,
+      "chunks": [
+        {
+          "length": 1658,
+          "head": "Title: Huge\nType: document\nSummary: big\n"
+        },
+        {
+          "length": 1658,
+          "head": "Title: Huge\nType: document\nSummary: big\n"
+        },
+        {
+          "length": 1658,
+          "head": "Title: Huge\nType: document\nSummary: big\n"
+        },
+        {
+          "length": 1658,
+          "head": "Title: Huge\nType: document\nSummary: big\n"
+        },
+        {
+          "length": 1658,
+          "head": "Title: Huge\nType: document\nSummary: big\n"
+        },
+        {
+          "length": 1658,
+          "head": "Title: Huge\nType: document\nSummary: big\n"
+        },
+        {
+          "length": 1658,
+          "head": "Title: Huge\nType: document\nSummary: big\n"
+        },
+        {
+          "length": 1658,
+          "head": "Title: Huge\nType: document\nSummary: big\n"
+        },
+        {
+          "length": 1658,
+          "head": "Title: Huge\nType: document\nSummary: big\n"
+        },
+        {
+          "length": 1659,
+          "head": "Title: Huge\nType: document\nSummary: big\n"
+        },
+        {
+          "length": 1659,
+          "head": "Title: Huge\nType: document\nSummary: big\n"
+        },
+        {
+          "length": 1659,
+          "head": "Title: Huge\nType: document\nSummary: big\n"
+        },
+        {
+          "length": 1659,
+          "head": "Title: Huge\nType: document\nSummary: big\n"
+        },
+        {
+          "length": 1659,
+          "head": "Title: Huge\nType: document\nSummary: big\n"
+        },
+        {
+          "length": 1659,
+          "head": "Title: Huge\nType: document\nSummary: big\n"
+        },
+        {
+          "length": 1659,
+          "head": "Title: Huge\nType: document\nSummary: big\n"
+        }
+      ]
+    }
+  ]
+}

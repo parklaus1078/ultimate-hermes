@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { readFile, readdir } from "node:fs/promises";
 import { afterEach, describe, expect, it } from "vitest";
 import { loadConfig } from "../../src/config/env.js";
 import { requiredSchemaMigration } from "../../src/db/client.js";
@@ -96,6 +96,8 @@ describe.sequential("runtime database hardening", () => {
     expect(dockerfile).toContain("certs/prod-ca-2021.crt");
     expect(dockerfile).toContain("scripts/install_mcp_client.mjs");
     expect(dockerfile).toContain("scripts/install_mcp_client.py");
+    // The dashboard shell is served from src/dashboard/static (tsc does not copy it into dist).
+    expect(dockerfile).toContain("COPY --chown=node:node --from=build /app/src/dashboard/static ./src/dashboard/static");
   });
 
   it("sends the Streamable HTTP Accept header from both installers", async () => {
@@ -131,5 +133,59 @@ describe.sequential("runtime database hardening", () => {
     expect(clientMigration).toContain("revoke all privileges on table");
     expect(`${runtimeMigration}\n${clientMigration}`).not.toMatch(/grant\s+all/i);
     expect(`${runtimeMigration}\n${clientMigration}`).not.toMatch(/grant\s+(create|truncate)/i);
+  });
+
+  it("requires the newest migration file at server start", async () => {
+    const files = (await readdir(new URL("../../src/db/migrations/", import.meta.url)))
+      .filter((file) => file.endsWith(".sql"))
+      .sort();
+    expect(files.length).toBeGreaterThan(0);
+    expect(requiredSchemaMigration).toBe(files.at(-1));
+  });
+
+  it("lets the runtime change only archived_at, behind the audit trigger (0016)", async () => {
+    const sql = await readFile(new URL("../../src/db/migrations/0016_dashboard_write.sql", import.meta.url), "utf8");
+    const updateGrants = [...sql.matchAll(/grant\s+update\s*(\([^)]*\))?\s+on\s+table\s+public\.([a-z_]+)/gi)].map((match) => ({
+      columns: match[1] ?? "",
+      table: match[2]
+    }));
+    expect(updateGrants.map((grant) => grant.table).sort()).toEqual(["life_edges", "life_events"]);
+    for (const grant of updateGrants) expect(grant.columns.replace(/\s+/g, "")).toBe("(archived_at)");
+    expect(sql).not.toMatch(/grant\s+delete/i);
+    expect(sql).toMatch(/after\s+update\s+of\s+archived_at\s+on\s+public\.life_events/i);
+    expect(sql).toMatch(/after\s+update\s+of\s+archived_at\s+on\s+public\.life_edges/i);
+    expect(sql).toContain("security invoker");
+    expect(sql).toContain("current_setting('life_archive.actor', true)");
+    expect(sql).toMatch(/revoke\s+execute\s+on\s+function\s+public\.life_archive_audit_archived_at\(\)\s+from\s+public/i);
+  });
+
+  it("never probes an archived_at update in the smoke files before 0016", async () => {
+    const dir = new URL("../../tests/sql/", import.meta.url);
+    const files = (await readdir(dir)).filter((file) => file.endsWith(".smoke.sql") && file >= "0008" && file < "0016").sort();
+    expect(files.length).toBe(8);
+    for (const file of files) {
+      const sql = await readFile(new URL(file, dir), "utf8");
+      expect(sql, file).not.toMatch(/set\s+archived_at/i);
+    }
+  });
+
+  it("keeps new migrations least-privilege and row-level-secured", async () => {
+    const dir = new URL("../../src/db/migrations/", import.meta.url);
+    const files = (await readdir(dir)).filter((file) => file.endsWith(".sql") && file >= "0008").sort();
+    expect(files.length).toBeGreaterThan(0);
+    for (const file of files) {
+      const sql = await readFile(new URL(file, dir), "utf8");
+      expect(sql, file).not.toMatch(/grant\s+all/i);
+      expect(sql, file).not.toMatch(/grant\s+(create|truncate)/i);
+      // Every new table must be public-qualified (an unqualified one would slip past this check).
+      const created = [...sql.matchAll(/create\s+table\s+(?:if\s+not\s+exists\s+)?((?:public\.)?[a-z0-9_]+)/gi)].map((match) => match[1]!);
+      for (const name of created) {
+        expect(name, `${file}: create table ${name} must be public-qualified`).toMatch(/^public\./i);
+        const table = name.replace(/^public\./i, "");
+        expect(sql, `${file}: ${table}`).toMatch(
+          new RegExp(`alter\\s+table\\s+(?:if\\s+exists\\s+)?(?:only\\s+)?public\\.${table}\\s+enable\\s+row\\s+level\\s+security`, "i")
+        );
+      }
+    }
   });
 });

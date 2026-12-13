@@ -49,7 +49,119 @@ def strip_html(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip()
 
 
+# --- Canonical text and chunking: exact port of src/remote/embeddingChunks.ts -------------------
+# Lengths are UTF-16 code units (JavaScript string indices). tests/fixtures/embedding_chunks.json
+# pins both implementations.
+SINGLE_CHUNK_MAX_CHARS = 2000
+CHUNK_WINDOW_CHARS = 1600
+CHUNK_OVERLAP_CHARS = 200
+CHUNK_CUT_SEARCH_CHARS = 200
+CHUNK_SUMMARY_MAX_CHARS = 500
+MAX_CHUNKS = 16
+CHUNKING_VERSION = "v2"
+_CUT_SEPARATORS = ("\n\n", "\n", ". ", " ")
+
+
+class _Utf16Text:
+    """A string addressed by UTF-16 code unit offsets, like a JavaScript string."""
+
+    def __init__(self, text: str):
+        self.data = text.encode("utf-16-le", errors="surrogatepass")
+        self.length = len(self.data) // 2
+
+    def unit(self, index: int) -> int:
+        return int.from_bytes(self.data[index * 2 : index * 2 + 2], "little")
+
+    def slice(self, start: int, end: int | None = None) -> str:
+        stop = self.length if end is None else max(start, min(end, self.length))
+        return self.data[start * 2 : stop * 2].decode("utf-16-le", errors="surrogatepass")
+
+    def last_index_of(self, needle: str, start: int, end: int) -> int:
+        """lastIndexOf within [start, end); returns an offset relative to start, or -1."""
+        region = self.data[start * 2 : end * 2]
+        encoded = needle.encode("utf-16-le")
+        position = len(region)
+        while True:
+            found = region.rfind(encoded, 0, position)
+            if found < 0:
+                return -1
+            if found % 2 == 0:
+                return found // 2
+            position = found + len(encoded) - 1
+
+
+def utf16_length(text: str) -> int:
+    return len(text.encode("utf-16-le", errors="surrogatepass")) // 2
+
+
+def utf16_slice(text: str, start: int, end: int | None = None) -> str:
+    return _Utf16Text(text).slice(start, end)
+
+
+def _safe_cut(text: _Utf16Text, end: int) -> int:
+    if 0 < end < text.length and 0xD800 <= text.unit(end - 1) <= 0xDBFF:
+        return end - 1
+    return end
+
+
+def canonical_embedding_text(event: dict[str, Any]) -> str:
+    return "\n".join(
+        [
+            f"Title: {event.get('title') or ''}",
+            f"Type: {event.get('type') or ''}",
+            f"Summary: {event.get('summary') or ''}",
+            f"Body: {event.get('body') or ''}",
+        ]
+    )
+
+
+def embedding_content_hash(event: dict[str, Any]) -> str:
+    return stable_hash(f"{CHUNKING_VERSION}\n{canonical_embedding_text(event)}")
+
+
+def body_windows(body: str) -> list[str]:
+    text = _Utf16Text(body)
+    windows: list[str] = []
+    start = 0
+    while start < text.length:
+        end = min(start + CHUNK_WINDOW_CHARS, text.length)
+        if end < text.length:
+            region_start = end - CHUNK_CUT_SEARCH_CHARS
+            for separator in _CUT_SEPARATORS:
+                index = text.last_index_of(separator, region_start, end)
+                if index >= 0:
+                    end = region_start + index + utf16_length(separator)
+                    break
+            end = _safe_cut(text, end)
+        windows.append(text.slice(start, end))
+        if end >= text.length:
+            break
+        start = _safe_cut(text, max(end - CHUNK_OVERLAP_CHARS, start + 1))
+    return windows
+
+
+def chunk_event_text(event: dict[str, Any]) -> tuple[str, list[str]]:
+    """Returns (content_hash, chunks) exactly like chunkEventText() in TypeScript."""
+    canonical = canonical_embedding_text(event)
+    content_hash = embedding_content_hash(event)
+    if utf16_length(canonical) <= SINGLE_CHUNK_MAX_CHARS:
+        return content_hash, [canonical]
+    summary = _Utf16Text(str(event.get("summary") or ""))
+    header = "\n".join(
+        [
+            f"Title: {event.get('title') or ''}",
+            f"Type: {event.get('type') or ''}",
+            f"Summary: {summary.slice(0, _safe_cut(summary, CHUNK_SUMMARY_MAX_CHARS))}",
+        ]
+    )
+    windows = body_windows(str(event.get("body") or "")) or [""]
+    kept = windows[:MAX_CHUNKS]
+    total = len(kept)
+    return content_hash, [f"{header}\nBody (part {index + 1}/{total}): {window}" for index, window in enumerate(kept)]
+
+
 def event_embedding_text(event: dict[str, Any], *, max_chars: int = 20000) -> str:
+    """Legacy single-text builder (HTML stripped, truncated). New code uses chunk_event_text."""
     parts = [
         f"Title: {event.get('title') or ''}",
         f"Type: {event.get('type') or ''}",
