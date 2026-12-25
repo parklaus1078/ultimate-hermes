@@ -5,6 +5,9 @@ import { loadConfig } from "../../src/config/env.js";
 const originalEnv = { ...process.env };
 const keys = [
   "HERMES_EMBEDDING_PROVIDER",
+  "HERMES_EMBEDDING_WORKER_TOKEN_SHA256",
+  "HERMES_EMBEDDING_MODEL",
+  "HERMES_EMBEDDING_DIMENSIONS",
   "HERMES_EMBEDDING_API_KEY",
   "OPENAI_API_KEY",
   "HERMES_SECRET_HERMES_EMBEDDING_DEFAULT",
@@ -38,6 +41,20 @@ describe.sequential("embedding configuration", () => {
     expect(loadConfig()).toMatchObject({ embeddingProvider: "disabled", embeddingProviderExplicit: true });
     delete process.env.HERMES_EMBEDDING_PROVIDER;
     expect(loadConfig()).toMatchObject({ embeddingProvider: "disabled", embeddingProviderExplicit: false });
+  });
+
+  it("requires explicit worker selection and a valid token digest and model", () => {
+    process.env.HERMES_EMBEDDING_WORKER_TOKEN_SHA256 = "bad";
+    expect(loadConfig().embeddingProvider).toBe("disabled");
+    process.env.HERMES_EMBEDDING_PROVIDER = "worker";
+    expect(() => loadConfig()).toThrow(/SHA-256 hex digest/);
+    process.env.HERMES_EMBEDDING_WORKER_TOKEN_SHA256 = "ab".repeat(32);
+    expect(loadConfig()).toMatchObject({ embeddingProvider: "worker", embeddingModel: "qwen3-embedding:4b", embeddingDimensions: 1536 });
+    process.env.HERMES_EMBEDDING_MODEL = "wrong";
+    expect(() => loadConfig()).toThrow(/requires qwen3/);
+    delete process.env.HERMES_EMBEDDING_MODEL;
+    process.env.HERMES_EMBEDDING_DIMENSIONS = "2560";
+    expect(() => loadConfig()).toThrow(/1536 dimensions/);
   });
 
   it("has bounded defaults for the new knobs", () => {

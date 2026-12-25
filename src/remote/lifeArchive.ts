@@ -23,6 +23,7 @@ import {
   noLegalOwnerSql
 } from "./blobQueries.js";
 import { embeddingContentHash } from "./embeddingChunks.js";
+import { embeddingBridge } from "./embeddingBridge.js";
 import { EntityRepository, unlinkedProjectPredicate, type CaptureEntityLink, type EntityRef } from "./entities.js";
 import { particleStems } from "./koreanParticles.js";
 import { matchKindFor, reciprocalRankFusion, type RankedList } from "./recallFusion.js";
@@ -1663,6 +1664,7 @@ export class LifeArchiveRepository {
       pgvector: row.vector_version ? String(row.vector_version) : null,
       embeddingProvider: config.embeddingProvider,
       embeddingProviderExplicit: config.embeddingProviderExplicit,
+      ...(config.embeddingProvider === "worker" && { embeddingWorkerConnected: embeddingBridge.connected() }),
       embeddingModel,
       ...health
     };

@@ -570,13 +570,52 @@ Embedding 동작:
   실패하면 `dead`가 됩니다.
 - 서버의 maintenance sweeper가 `HERMES_SWEEP_INTERVAL_SECONDS`(60초)마다 embedding이 없는
   event를 `HERMES_EMBEDDING_SWEEP_BATCH`(25)개씩 처리합니다. sweeper와 backfill은
-  `HERMES_EMBEDDING_PROVIDER`가 `http` 또는 `local`로 **명시**된 경우에만 동작합니다. API key만
+  `HERMES_EMBEDDING_PROVIDER`가 `http`, `local`, `worker` 중 하나로 **명시**된 경우에만 동작합니다. API key만
   export된 환경(`OPENAI_API_KEY`)은 query embedding에는 쓰이지만 sweeper를 시작하지 않습니다.
 - dead job 재시도: `npm run cli -- life embed-backfill --retry-dead` (dead job을 지운 뒤 다시
   처리). 상태 확인: `npm run cli -- life embed-status` 또는 `memory_status` tool.
 
 개인정보: http provider는 `personal`과 `confidential` event 본문을 embedding API로 보냅니다.
 `legal_sensitive` event는 `HERMES_EMBED_LEGAL_SENSITIVE=true`가 아니면 embedding하지 않습니다.
+
+### Mac의 Ollama로 임베딩 생성하기
+
+`worker` 모드는 Mac에서 서버로 암호화된 WebSocket 연결을 엽니다. 서버는 검색어와 임베딩 대상
+텍스트(`personal`과 `confidential` 포함)를 해당 Mac으로만 전송합니다. Mac에서는
+`127.0.0.1:11434/api/embed`로 벡터를 계산하고 서버가 Supabase에 저장합니다. OpenAI 키와
+Mac의 외부 수신 포트는 필요 없습니다. 연결을 서버 프로세스가 관리하므로 서버 인스턴스 한 대에
+워커 한 대를 사용하세요. `local`은 테스트용 해시 벡터를 생성합니다.
+
+1. 서버에 이 버전을 먼저 배포합니다. Mac에서 Ollama를 실행하고 Node.js 22 이상으로 다음 명령을
+   실행합니다. 주소는 본인이 관리하는 서버로 바꾸세요.
+
+   ```sh
+   npm ci
+   ollama pull qwen3-embedding:4b
+   node scripts/install-embedding-worker.mjs wss://your-server.example/api/v1/embedding-worker
+   ```
+
+2. 서버에 아래 환경 변수를 적용하고 재배포합니다. 마지막 값은 설치 명령이 출력한 64자리 해시입니다.
+
+   ```dotenv
+   HERMES_EMBEDDING_PROVIDER=worker
+   HERMES_EMBEDDING_MODEL=qwen3-embedding:4b
+   HERMES_EMBEDDING_DIMENSIONS=1536
+   HERMES_EMBED_LEGAL_SENSITIVE=false
+   HERMES_EMBEDDING_WORKER_TOKEN_SHA256=<installer-output>
+   ```
+
+3. `memory_status`에서 `embeddingWorkerConnected`가 true인지 확인합니다. 서버가 누락된 벡터를
+   주기적으로 채웁니다. 수동 처리는 연결이 있는 서버의 대시보드에서 실행합니다. 별도 CLI 프로세스는
+   연결을 공유하지 않습니다. Mac이나 Ollama가 오프라인이면 새 검색어에는 키워드 검색을 사용하고
+   기록은 그대로 저장합니다. 연결이 복구되면 누락분을 처리하며, 연결 중단은 개별 기록의 재시도 횟수에
+   포함하지 않습니다.
+
+설치 프로그램은 `~/Library/Application Support/Life Archive/embedding-worker`에 워커와 전용 토큰을
+저장하고 macOS 로그인 시 자동 실행하도록 등록합니다. Ollama도 실행 중이어야 합니다. Node 경로나
+워커 코드가 바뀌면 동일한 주소로 재설치하세요. 중지하려면 서버의 provider를 `disabled`로 변경하고
+Mac에서 `launchctl bootout gui/$(id -u) ~/Library/LaunchAgents/com.lifearchive.embedding-worker.plist`를
+실행하세요. 이후 로그인 시에도 실행을 막으려면 해당 plist를 LaunchAgents 밖으로 옮기세요.
 
 운영 순서(migration 0009 포함 release):
 

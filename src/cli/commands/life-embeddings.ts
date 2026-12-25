@@ -20,6 +20,7 @@ const backfillOptionsSchema = z.object({
 });
 
 const BLOCKER_MESSAGES: Record<string, string> = {
+  worker_offline: "The embedding worker connects to the running server. Use the server sweep or dashboard for worker backfills.",
   implicit_provider:
     "Refusing to backfill: HERMES_EMBEDDING_PROVIDER is not set explicitly. An API key alone (OPENAI_API_KEY, HERMES_EMBEDDING_API_KEY) never starts embedding work; set HERMES_EMBEDDING_PROVIDER=http (or local) in ~/.hermes/.env.",
   disabled: "Refusing to backfill: HERMES_EMBEDDING_PROVIDER=disabled.",
@@ -58,7 +59,7 @@ export async function embedBackfill(
   const blocker = await embeddingSweepBlocker(config);
   // A dry run only counts rows: a missing key is reported, not fatal, so the backlog can be
   // checked before the key is configured.
-  const dryRunBlocker = options.dryRun && blocker === "missing_api_key" ? blocker : null;
+  const dryRunBlocker = options.dryRun && (blocker === "missing_api_key" || blocker === "worker_offline") ? blocker : null;
   if (blocker && !dryRunBlocker) throw new Error(BLOCKER_MESSAGES[blocker] ?? `Refusing to backfill: ${blocker}`);
   const model = configuredEmbeddingModel(config);
   const summary: BackfillSummary = {

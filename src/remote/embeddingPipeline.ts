@@ -7,11 +7,13 @@ import {
   createEmbeddingProvider,
   HttpEmbeddingProvider,
   LocalDeterministicEmbeddingProvider,
+  WorkerEmbeddingProvider,
   type EmbeddingProvider
 } from "../search/embedding-provider.js";
 import { query } from "../db/client.js";
 import { blobSensitivity, listBlobTextsNeedingEmbedding } from "./blobQueries.js";
 import type { Queryable } from "./db-types.js";
+import { embeddingBridge, EmbeddingWorkerUnavailableError } from "./embeddingBridge.js";
 import { chunkEventText, chunkPlainText, embeddingContentHash, type EmbeddableEvent } from "./embeddingChunks.js";
 import { LifeArchiveRepository, type LifeArchiveEvent, type RecallOptions } from "./lifeArchive.js";
 import { registerSweepStep, safeErrorText } from "./sweeper.js";
@@ -56,6 +58,11 @@ export function getLifeEmbeddingProvider(
   let provider: EmbeddingProvider | null = null;
   if (config.embeddingProvider === "local") {
     provider = new LocalDeterministicEmbeddingProvider(LIFE_EMBEDDING_DIMENSIONS);
+  } else if (config.embeddingProvider === "worker") {
+    provider = new WorkerEmbeddingProvider(
+      config.embeddingModel, config.embeddingDimensions,
+      interactive ? Math.min(config.embeddingTimeoutMs, INTERACTIVE_EMBEDDING_TIMEOUT_MS) : config.embeddingTimeoutMs
+    );
   } else if (config.embeddingProvider === "http") {
     if (config.embeddingDimensions !== LIFE_EMBEDDING_DIMENSIONS) {
       throw new Error(
@@ -104,7 +111,11 @@ export async function embedQuery(rawText: string): Promise<{ embedding: number[]
     return { embedding: cached.embedding, model: provider.model };
   }
   if (cached) queryCache.delete(key);
-  const embedding = await provider.embed(text);
+  // Qwen3's retrieval instruction belongs only on queries. Document chunks remain unchanged.
+  const input = provider instanceof WorkerEmbeddingProvider
+    ? `Instruct: Retrieve personal archive entries relevant to this search query.\nQuery:${text}`
+    : text;
+  const embedding = await provider.embed(input);
   queryCache.set(key, { embedding, expiresAt: now + QUERY_CACHE_TTL_MS });
   while (queryCache.size > QUERY_CACHE_MAX) {
     const oldest = queryCache.keys().next().value;
@@ -148,6 +159,7 @@ export type PrecomputedEmbedding = {
   model: string;
   vectors?: number[][];
   failed?: string;
+  deferred?: boolean;
 };
 
 /**
@@ -171,6 +183,9 @@ export async function precomputeEventEmbedding(
   try {
     return { contentHash, chunks, model: provider.model, vectors: await provider.embedMany(chunks) };
   } catch (error) {
+    if (error instanceof EmbeddingWorkerUnavailableError) {
+      return { contentHash, chunks, model: provider.model, deferred: true };
+    }
     const failed = safeErrorText(error);
     console.warn(JSON.stringify({ event: "embedding_precompute_failed", model: provider.model, error: failed }));
     return { contentHash, chunks, model: provider.model, failed };
@@ -194,7 +209,7 @@ class PrecomputedEmbeddingFailure extends Error {
 export async function embedEvent(
   repo: EmbeddingRepository,
   event: LifeArchiveEvent,
-  precomputed?: { contentHash: string; chunks: string[]; model?: string; vectors?: number[][]; failed?: string },
+  precomputed?: Omit<PrecomputedEmbedding, "model"> & { model?: string },
   options: LifeEmbeddingProviderOptions = {}
 ): Promise<EmbedEventStatus> {
   const config = loadConfig();
@@ -211,12 +226,15 @@ export async function embedEvent(
       (!(precomputed.vectors || precomputed.failed) || precomputed.contentHash === embeddingContentHash(event))
         ? precomputed
         : undefined;
+    if (reusable?.deferred) return "queued";
     if (reusable?.failed) throw new PrecomputedEmbeddingFailure(reusable.failed);
     const { contentHash, chunks } = reusable ?? chunkEventText(event);
     const vectors = reusable?.vectors ?? (await provider.embedMany(chunks));
     await repo.replaceEventEmbeddings(event, model, contentHash, vectors);
     return "stored";
   } catch (error) {
+    // Missing vectors are the sweep's work list. A sleeping Mac is not a per-event failure.
+    if (error instanceof EmbeddingWorkerUnavailableError) return "queued";
     const errorText = error instanceof PrecomputedEmbeddingFailure ? error.safeText : safeErrorText(error);
     console.warn(JSON.stringify({ event: "embedding_failed", objectId: event.id, model, error: errorText }));
     try {
@@ -235,7 +253,7 @@ export type EmbeddingSweepResult = {
   failed: number;
   /** Eligible events still without an embedding after this sweep; null when the sweep was skipped. */
   remaining: number | null;
-  /** Set when the sweep did nothing: implicit_provider, disabled or missing_api_key. */
+  /** Set when another sweep is running or the provider is unavailable. */
   skipped?: string;
   /** Dead jobs deleted by retryDead. */
   resetDead?: number;
@@ -246,13 +264,14 @@ export async function embeddingSweepBlocker(config: AppConfig = loadConfig()): P
   if (!config.embeddingProviderExplicit) return "implicit_provider";
   const provider = getLifeEmbeddingProvider(config);
   if (!provider) return "disabled";
+  if (provider instanceof WorkerEmbeddingProvider && !embeddingBridge.connected()) return "worker_offline";
   if (provider instanceof HttpEmbeddingProvider && !(await provider.hasApiKey())) return "missing_api_key";
   return null;
 }
 
 /**
- * Embeds up to `limit` events that have no embedding for the active model, sequentially. Runs
- * only when HERMES_EMBEDDING_PROVIDER is set explicitly to http or local; otherwise logs one
+ * Embeds up to `limit` events that have no embedding for the active model. Runs only for an
+ * explicitly enabled, available provider; otherwise logs one
  * `embedding_sweep_skipped` line and returns without touching the database.
  */
 let eventSweepInFlight = false;
@@ -286,12 +305,20 @@ async function runEmbeddingSweepUnguarded(options: { limit: number; retryDead?: 
   const result: EmbeddingSweepResult = { attempted: 0, stored: 0, failed: 0, remaining: 0 };
   if (options.retryDead) result.resetDead = await repo.resetEmbeddingJobs({ status: "dead" });
   const events = await repo.listEventsNeedingEmbedding(provider.model, Math.max(0, Math.floor(options.limit)), config.embedLegalSensitive);
-  for (const event of events) {
-    result.attempted += 1;
-    const status = await embedEvent(repo, event);
-    if (status === "stored") result.stored += 1;
-    else if (status === "queued") result.failed += 1;
+  // Overlap network round trips for the Mac worker, reserving slots for interactive requests.
+  const worker = provider instanceof WorkerEmbeddingProvider;
+  const concurrency = worker ? Math.min(4, Math.max(1, config.databaseMaxConnections - 1)) : 1;
+  const queue = events.values();
+  async function consume() {
+    for (const event of queue) {
+      if (worker && !embeddingBridge.connected()) break;
+      result.attempted += 1;
+      const status = await embedEvent(repo, event);
+      if (status === "stored") result.stored += 1;
+      else if (status === "queued") result.failed += 1;
+    }
   }
+  await Promise.all(Array.from({ length: concurrency }, consume));
   result.remaining = await repo.countEventsNeedingEmbedding(provider.model, config.embedLegalSensitive);
   return result;
 }
@@ -352,6 +379,7 @@ export async function embedBlobText(
     // false: a legal owner was linked while the text was being embedded.
     return written === false ? "skipped-legal-sensitive" : "stored";
   } catch (error) {
+    if (error instanceof EmbeddingWorkerUnavailableError) return "queued";
     const errorText = safeErrorText(error);
     console.warn(JSON.stringify({ event: "embedding_failed", objectType: "blob_text", objectId: sha256, model, error: errorText }));
     try {
@@ -382,6 +410,7 @@ export async function runBlobTextEmbeddingSweep(
   const result: BlobTextEmbeddingSweepResult = { attempted: 0, stored: 0, failed: 0 };
   const candidates = await listBlobTextsNeedingEmbedding(db, provider.model, Math.max(0, Math.floor(options.limit)), config.embedLegalSensitive);
   for (const candidate of candidates) {
+    if (provider instanceof WorkerEmbeddingProvider && !embeddingBridge.connected()) break;
     result.attempted += 1;
     const status = await embedBlobText(candidate.sha256, candidate.text, { mime: candidate.mime, filename: candidate.filename, repo: deps.repo, db });
     if (status === "stored") result.stored += 1;
