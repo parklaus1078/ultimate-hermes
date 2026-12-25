@@ -1,6 +1,7 @@
 import { loadConfig } from "../config/env.js";
 import { assertSchemaReady } from "../db/client.js";
 import { registerBlobExtractionSweepStep } from "../remote/blobs.js";
+import { embeddingBridge } from "../remote/embeddingBridge.js";
 import { registerEmbeddingSweepStep } from "../remote/embeddingPipeline.js";
 import { registerProjectEntitySweepStep } from "../remote/entities.js";
 import { startMaintenanceSweeper } from "../remote/sweeper.js";
@@ -13,7 +14,7 @@ let stopSweeper: () => void = () => {};
 
 const server = createApp().listen(config.port, config.host, () => {
   console.log(`Life Archive server listening on http://${config.host}:${config.port}`);
-  // The embedding step runs only with an explicit HERMES_EMBEDDING_PROVIDER (http or local).
+  // The embedding step runs only with an explicit, enabled HERMES_EMBEDDING_PROVIDER.
   registerEmbeddingSweepStep(config);
   // Project entity links for events written without them (Python plugin, imports): always on.
   registerProjectEntitySweepStep();
@@ -22,12 +23,19 @@ const server = createApp().listen(config.port, config.host, () => {
   if (config.sweepIntervalSeconds > 0) stopSweeper = startMaintenanceSweeper(config.sweepIntervalSeconds);
 });
 
-process.on("SIGTERM", () => {
-  stopSweeper();
-  server.close(() => process.exit(0));
-});
+if (config.embeddingProvider === "worker") {
+  embeddingBridge.attach(server, {
+    tokenSha256: config.embeddingWorkerTokenSha256!,
+    model: config.embeddingModel,
+    dimensions: config.embeddingDimensions
+  });
+}
 
-process.on("SIGINT", () => {
+function shutdown() {
   stopSweeper();
+  embeddingBridge.close();
   server.close(() => process.exit(0));
-});
+}
+
+process.on("SIGTERM", shutdown);
+process.on("SIGINT", shutdown);

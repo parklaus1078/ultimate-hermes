@@ -13,12 +13,15 @@ vi.mock("../../src/db/client.js", () => ({
 }));
 
 import { embedBackfill } from "../../src/cli/commands/life-embeddings.js";
+import { embeddingBridge, EmbeddingWorkerUnavailableError } from "../../src/remote/embeddingBridge.js";
 import {
+  addSemanticQuery,
   canonicalEmbeddingText,
   chunkEventText,
   embedEvent,
   embedQuery,
   getLifeEmbeddingProvider,
+  precomputeEventEmbedding,
   registerEmbeddingSweepStep,
   resetLifeEmbeddingProvider,
   runEmbeddingSweep,
@@ -121,6 +124,47 @@ describe.sequential("embedding pipeline", () => {
     resetLifeEmbeddingProvider();
     clearSweepSteps();
     vi.restoreAllMocks();
+  });
+
+  it("keeps captures pending and falls back to keyword search while the worker is offline", async () => {
+    process.env.HERMES_EMBEDDING_PROVIDER = "worker";
+    process.env.HERMES_EMBEDDING_WORKER_TOKEN_SHA256 = "ab".repeat(32);
+    process.env.OPENAI_API_KEY = "not-used";
+    const request = vi.spyOn(globalThis, "fetch");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    const event = makeEvent();
+    const { repo, calls } = fakeRepo([event]);
+    const precomputed = await precomputeEventEmbedding(event);
+    expect(precomputed?.deferred).toBe(true);
+    expect(await embedEvent(repo, event, precomputed!)).toBe("queued");
+    expect(await embedEvent(repo, event)).toBe("queued");
+    expect(await addSemanticQuery("검색", {})).toEqual({ status: "unavailable", options: {} });
+    expect(await runEmbeddingSweep({ limit: 10 }, repo)).toMatchObject({ attempted: 0, skipped: "worker_offline" });
+    expect(request).not.toHaveBeenCalled();
+    expect(calls).toEqual([]);
+    expect(JSON.stringify([warn.mock.calls, log.mock.calls])).not.toContain("검색");
+  });
+
+  it("uses worker vectors on capture, query and catch-up without retrying a disconnected worker", async () => {
+    process.env.HERMES_EMBEDDING_PROVIDER = "worker";
+    process.env.HERMES_EMBEDDING_WORKER_TOKEN_SHA256 = "ab".repeat(32);
+    const mock = vi.spyOn(embeddingBridge, "embedMany").mockImplementation(async input => input.map(() => [3, 4]));
+    vi.spyOn(embeddingBridge, "connected").mockReturnValue(true);
+    const event = makeEvent();
+    const { repo, raw } = fakeRepo(Array.from({ length: 6 }, (_, i) => makeEvent({ id: String(i) })));
+    expect(await precomputeEventEmbedding(makeEvent({ sensitivity: "legal_sensitive" }))).toBeNull();
+    expect(mock).not.toHaveBeenCalled();
+    expect(await embedQuery("검색")).toEqual({ embedding: [0.6, 0.8], model: "qwen3-embedding:4b" });
+    expect(mock).toHaveBeenCalledWith([expect.stringMatching(/^Instruct: .*\nQuery:검색$/)], 5000);
+    const precomputed = await precomputeEventEmbedding(event);
+    expect(mock).toHaveBeenLastCalledWith([canonicalEmbeddingText(event)], 5000);
+    expect(await embedEvent(repo, event, precomputed!)).toBe("stored");
+    expect(mock).toHaveBeenCalledTimes(2);
+    mock.mockRejectedValueOnce(new EmbeddingWorkerUnavailableError());
+    expect(await runEmbeddingSweep({ limit: 6 }, repo)).toMatchObject({ attempted: 6, stored: 5, failed: 1 });
+    expect(raw.replaceEventEmbeddings).toHaveBeenCalledTimes(6);
+    expect(raw.recordEmbeddingFailure).not.toHaveBeenCalled();
   });
 
   it("builds the canonical text and one chunk for short events", () => {

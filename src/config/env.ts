@@ -100,7 +100,8 @@ export type AppConfig = {
   allowRemoteWrites: boolean;
   enableLegacyRoutes: boolean;
   dataDir: string;
-  embeddingProvider: "disabled" | "local" | "http";
+  embeddingProvider: "disabled" | "local" | "http" | "worker";
+  embeddingWorkerTokenSha256?: string;
   /** True only when HERMES_EMBEDDING_PROVIDER is set; an API key alone selects 'http' implicitly. */
   embeddingProviderExplicit: boolean;
   embeddingTimeoutMs: number;
@@ -294,8 +295,19 @@ export function loadConfig(): AppConfig {
   );
   const explicitProvider = process.env.HERMES_EMBEDDING_PROVIDER?.trim() || undefined;
   const embeddingProvider = (explicitProvider ?? (hasEmbeddingKey ? "http" : "disabled")) as AppConfig["embeddingProvider"];
-  if (!["disabled", "local", "http"].includes(embeddingProvider)) {
+  if (!["disabled", "local", "http", "worker"].includes(embeddingProvider)) {
     throw new Error(`Unsupported HERMES_EMBEDDING_PROVIDER=${embeddingProvider}`);
+  }
+  const embeddingDimensions = intEnv("HERMES_EMBEDDING_DIMENSIONS", 1536);
+  const embeddingModel = strEnv("HERMES_EMBEDDING_MODEL", embeddingProvider === "worker" ? "qwen3-embedding:4b" : "text-embedding-3-small");
+  const embeddingWorkerTokenSha256 = optionalTrimmedEnv("HERMES_EMBEDDING_WORKER_TOKEN_SHA256") ?? undefined;
+  if (embeddingProvider === "worker") {
+    if (!embeddingWorkerTokenSha256 || !/^[a-f0-9]{64}$/i.test(embeddingWorkerTokenSha256)) {
+      throw new Error("HERMES_EMBEDDING_WORKER_TOKEN_SHA256 must be a SHA-256 hex digest.");
+    }
+    if (embeddingDimensions !== 1536 || embeddingModel !== "qwen3-embedding:4b") {
+      throw new Error("Embedding worker requires qwen3-embedding:4b and 1536 dimensions.");
+    }
   }
   const embeddingUrl = strEnv("HERMES_EMBEDDING_URL", "https://api.openai.com/v1/embeddings");
   if (nodeEnv === "production" && embeddingProvider === "http" && !embeddingUrl.trim().toLowerCase().startsWith("https://")) {
@@ -372,15 +384,16 @@ export function loadConfig(): AppConfig {
     enableLegacyRoutes: boolEnv("HERMES_ENABLE_LEGACY_ROUTES", false),
     dataDir,
     embeddingProvider,
+    embeddingWorkerTokenSha256,
     embeddingProviderExplicit: explicitProvider !== undefined,
     embeddingTimeoutMs: rangedIntEnv("HERMES_EMBEDDING_TIMEOUT_MS", 15_000, 1_000, 120_000),
     embeddingSendDimensions: boolEnv("HERMES_EMBEDDING_SEND_DIMENSIONS", true),
     semanticMinSimilarity: rangedFloatEnv("HERMES_SEMANTIC_MIN_SIMILARITY", 0.2, -1, 1),
     sweepIntervalSeconds: rangedIntEnv("HERMES_SWEEP_INTERVAL_SECONDS", 60, 0, 86_400),
     embeddingSweepBatch: rangedIntEnv("HERMES_EMBEDDING_SWEEP_BATCH", 25, 1, 200),
-    embeddingDimensions: intEnv("HERMES_EMBEDDING_DIMENSIONS", 1536),
+    embeddingDimensions,
     embeddingUrl,
-    embeddingModel: strEnv("HERMES_EMBEDDING_MODEL", "text-embedding-3-small"),
+    embeddingModel,
     embedLegalSensitive: boolEnv("HERMES_EMBED_LEGAL_SENSITIVE", false),
     dedupWindowHours: rangedIntEnv("HERMES_DEDUP_WINDOW_HOURS", 24, 0, 8_760),
     dedupSimilarityThreshold: rangedFloatEnv("HERMES_DEDUP_SIMILARITY", 0.92, 0.5, 1),

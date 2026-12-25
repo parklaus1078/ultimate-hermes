@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { loadConfig } from "../config/env.js";
+import { embeddingBridge } from "../remote/embeddingBridge.js";
 import type { SecretStore } from "../secrets/secret-store.js";
 import { normalizeVector } from "./vector.js";
 
@@ -9,6 +10,18 @@ export interface EmbeddingProvider {
   embed(text: string): Promise<number[]>;
   /** Embeds several texts; the result has the same length and order as the input. */
   embedMany(texts: string[]): Promise<number[][]>;
+}
+
+export class WorkerEmbeddingProvider implements EmbeddingProvider {
+  constructor(readonly model: string, readonly dimensions: number, private readonly timeoutMs: number) {}
+
+  async embed(text: string): Promise<number[]> {
+    return (await this.embedMany([text]))[0]!;
+  }
+
+  async embedMany(texts: string[]): Promise<number[][]> {
+    return (await embeddingBridge.embedMany(texts, this.timeoutMs)).map(normalizeVector);
+  }
 }
 
 export class LocalDeterministicEmbeddingProvider implements EmbeddingProvider {
@@ -203,6 +216,9 @@ export function createEmbeddingProvider(
   overrides: Pick<HttpEmbeddingOptions, "timeoutMs" | "retryDelaysMs"> = {}
 ): EmbeddingProvider {
   const config = loadConfig();
+  if (config.embeddingProvider === "worker") {
+    return new WorkerEmbeddingProvider(config.embeddingModel, config.embeddingDimensions, overrides.timeoutMs ?? config.embeddingTimeoutMs);
+  }
   if (config.embeddingProvider === "http") {
     return new HttpEmbeddingProvider(
       secretStore,

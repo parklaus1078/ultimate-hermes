@@ -16,11 +16,12 @@
     "dev": "tsx watch src/server/index.ts",
     "start": "node dist/src/server/index.js",
     "test": "vitest run",
+    "test:worker": "node --test scripts/embedding-worker.test.mjs",
     "test:life-archive": "python3 -m unittest discover -s tests/life_archive",
     "test:migrations": "node scripts/dev/migrate-check.mjs . tests/sql/*.smoke.sql",
     "test:watch": "vitest",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "verify": "npm run typecheck && npm run build && npm test && npm run test:life-archive && npm run test:migrations",
+    "verify": "npm run typecheck && npm run build && npm test && npm run test:worker && npm run test:life-archive && npm run test:migrations",
     "db:migrate": "npm run build && node dist/src/cli/index.js migrate",
     "db:migrate:supabase": "scripts/migrate_local_db_to_supabase.sh",
     "setup:check": "npm run build && node dist/src/cli/index.js setup check",
@@ -38,6 +39,7 @@
     "jose": "^6.2.8",
     "pg": "^8.13.1",
     "unpdf": "^3.0.0",
+    "ws": "^8.23.4",
     "zod": "^3.25.76"
   },
   "devDependencies": {
@@ -46,6 +48,7 @@
     "@types/express": "^5.0.0",
     "@types/node": "^22.10.2",
     "@types/pg": "^8.11.10",
+    "@types/ws": "^8.18.2",
     "tsx": "^4.19.2",
     "typescript": "^5.7.2",
     "vitest": "^4.1.10"
