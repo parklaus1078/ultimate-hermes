@@ -11,7 +11,7 @@ export type Db = pg.Pool;
 
 let pool: pg.Pool | undefined;
 
-export const requiredSchemaMigration = "0007_mcp_client_foreign_key_indexes.sql";
+export const requiredSchemaMigration = "0016_dashboard_write.sql";
 
 export function getDb(): Db {
   if (!pool) {

@@ -1,0 +1,12 @@
+# Weekly Life Archive recall evaluation, Mondays 09:00 local time.
+# Install: replace __REPO__ with the absolute repository path and __HOME__ with your home directory,
+# then add the line with `crontab -e`. Prerequisites (docs/recall-evaluation.md):
+#   npm run build && scripts/install_life_archive_cli.sh   (creates ~/.hermes/bin/life-archive-cli)
+#   HERMES_RUNTIME_DATABASE_URL and LIFE_ARCHIVE_EVAL_* in ~/.hermes/.env (chmod 600)
+#   a logged-in `claude` on the PATH below (add the directory printed by
+#   `dirname "$(command -v claude)"`, e.g. an nvm bin directory). AGENT=codex is refused unless
+#   you also set LIFE_ARCHIVE_EVAL_ALLOW_SANDBOXED_AGENT=1 (codex cannot run tool-less; see the doc).
+# The script logs to ~/.hermes/logs/life-archive-eval.log.
+PATH=__HOME__/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin
+LIFE_ARCHIVE_CLI=__HOME__/.hermes/bin/life-archive-cli
+0 9 * * 1 __REPO__/scripts/life_archive_weekly_eval.sh

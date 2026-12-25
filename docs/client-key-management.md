@@ -11,8 +11,11 @@ key가 아니라 SHA-256 hash만 저장되고, 모든 인증 요청은 client ID
 
 ## 배포 순서
 
-새 server build는 migration `0007_mcp_client_foreign_key_indexes.sql`까지 요구합니다. 따라서 아래 순서를
-지켜 기존 Render 서비스의 중단을 피합니다.
+새 server build는 `src/db/client.ts`의 `requiredSchemaMigration`이 가리키는 migration까지 요구합니다
+(web process는 시작 시 `assertSchemaReady()`로 확인하고, 없으면 기동을 거부합니다). 따라서 migration이 포함된
+모든 release는 commit이 Render auto-deploy branch에 도달하기 **전에** migration 전용 DSN으로
+`HERMES_MIGRATION_DATABASE_URL=<owner DSN> npm run db:migrate`를 production에 먼저 적용합니다.
+아래 순서를 지켜 기존 Render 서비스의 중단을 피합니다.
 
 1. migration 전용 관리자 DSN으로 `npm run db:migrate`를 실행합니다.
 2. `mcp_clients`, `mcp_enrollment_tokens`, `mcp_request_audit` table과 RLS policy를 확인합니다.

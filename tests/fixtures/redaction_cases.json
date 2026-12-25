@@ -1,0 +1,161 @@
+{
+  "description": "Shared redaction cases. src/remote/redact.ts (tests/unit/redact.test.ts) and hermes_plugins/life_archive/redact.py (tests/life_archive/test_redact_unit.py) must both produce `expected` and `redacted` for every input. All secrets here are fake.",
+  "cases": [
+    {
+      "name": "plain text stays unchanged",
+      "input": "Decided to keep the HNSW index; next: re-run the eval on Monday.",
+      "expected": "Decided to keep the HNSW index; next: re-run the eval on Monday.",
+      "redacted": false
+    },
+    {
+      "name": "korean text without secrets",
+      "input": "다음 단계: 토큰 갱신 로직을 검토한다. password policy는 변경 없음.",
+      "expected": "다음 단계: 토큰 갱신 로직을 검토한다. password policy는 변경 없음.",
+      "redacted": false
+    },
+    {
+      "name": "openai style key",
+      "input": "export OPENAI_API_KEY=sk-proj-AbCdEfGhIjKlMnOpQrStUvWx123456",
+      "expected": "export OPENAI_API_KEY=[REDACTED:openai_key]",
+      "redacted": true
+    },
+    {
+      "name": "anthropic key next to hangul",
+      "input": "키는sk-ant-api03-FAKEFAKEFAKEFAKE_abc-123 입니다",
+      "expected": "키는[REDACTED:anthropic_key] 입니다",
+      "redacted": true
+    },
+    {
+      "name": "words containing sk- are not keys",
+      "input": "the task-abcdefghijklmnopqrstuvwx ticket and risk-free-option-name-long",
+      "expected": "the task-abcdefghijklmnopqrstuvwx ticket and risk-free-option-name-long",
+      "redacted": false
+    },
+    {
+      "name": "github tokens",
+      "input": "ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 and github_pat_11ABCDEFG0123456789_abcdefghijklmnop",
+      "expected": "[REDACTED:github_token] and [REDACTED:github_token]",
+      "redacted": true
+    },
+    {
+      "name": "slack token",
+      "input": "SLACK_BOT_TOKEN: xoxb-1234567890-0987654321-AbCdEfGhIjKl",
+      "expected": "SLACK_BOT_TOKEN: [REDACTED:slack_token]",
+      "redacted": true
+    },
+    {
+      "name": "jwt",
+      "input": "token eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJhdXRoMHxvd25lciJ9.c2lnbmF0dXJlLWZha2U in the log",
+      "expected": "token [REDACTED:jwt] in the log",
+      "redacted": true
+    },
+    {
+      "name": "authorization bearer header",
+      "input": "curl -H 'Authorization: Bearer abc.def-ghi_jkl~mnop' https://example.invalid",
+      "expected": "curl -H 'Authorization: Bearer [REDACTED:bearer]' https://example.invalid",
+      "redacted": true
+    },
+    {
+      "name": "aws access key id and secret",
+      "input": "AWS_ACCESS_KEY_ID=AKIAABCDEFGHIJKLMNOP\naws_secret_access_key = wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+      "expected": "AWS_ACCESS_KEY_ID=[REDACTED:aws_access_key]\naws_secret_access_key = [REDACTED:aws_secret]",
+      "redacted": true
+    },
+    {
+      "name": "postgres dsn keeps user and host",
+      "input": "HERMES_RUNTIME_DATABASE_URL=postgresql://hermes_runtime:s3cr3t-P@ss@db.example.invalid:5432/postgres",
+      "expected": "HERMES_RUNTIME_DATABASE_URL=postgresql://hermes_runtime:[REDACTED:db_password]@db.example.invalid:5432/postgres",
+      "redacted": true
+    },
+    {
+      "name": "postgres dsn without password is unchanged",
+      "input": "postgres://hermes@127.0.0.1:55432/hermes",
+      "expected": "postgres://hermes@127.0.0.1:55432/hermes",
+      "redacted": false
+    },
+    {
+      "name": "pem block",
+      "input": "before\n-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASC\nFAKEFAKE\n-----END PRIVATE KEY-----\nafter",
+      "expected": "before\n[REDACTED:pem]\nafter",
+      "redacted": true
+    },
+    {
+      "name": "private key without an END line hides the rest of the text",
+      "input": "key follows\n-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQ\nFAKEFAKE",
+      "expected": "key follows\n[REDACTED:pem]",
+      "redacted": true
+    },
+    {
+      "name": "unterminated public certificate is not a private key",
+      "input": "-----BEGIN CERTIFICATE-----\nMIIBfake",
+      "expected": "-----BEGIN CERTIFICATE-----\nMIIBfake",
+      "redacted": false
+    },
+    {
+      "name": "assigned hex secret",
+      "input": "client_secret: \"0123456789abcdef0123456789abcdef\"",
+      "expected": "client_secret: \"[REDACTED:secret]\"",
+      "redacted": true
+    },
+    {
+      "name": "short assigned value is kept",
+      "input": "password = hunter2",
+      "expected": "password = hunter2",
+      "redacted": false
+    },
+    {
+      "name": "api-key assignment with base64",
+      "input": "X_API-KEY=QUJDREVGR0hJSktMTU5PUFFSU1RVVldY",
+      "expected": "X_API-KEY=[REDACTED:secret]",
+      "redacted": true
+    },
+    {
+      "name": "mysql URL password",
+      "input": "DSN mysql://root:pw123456@db.internal/app",
+      "expected": "DSN mysql://root:[REDACTED:db_password]@db.internal/app",
+      "redacted": true
+    },
+    {
+      "name": "redis URL password",
+      "input": "cache at redis://default:s3cretPass@cache:6379/0 now",
+      "expected": "cache at redis://default:[REDACTED:db_password]@cache:6379/0 now",
+      "redacted": true
+    },
+    {
+      "name": "basic authorization header",
+      "input": "Authorization: Basic dXNlcjpwYXNzd29yZA==",
+      "expected": "Authorization: Basic [REDACTED:bearer]",
+      "redacted": true
+    },
+    {
+      "name": "secret value with dots and tildes",
+      "input": "client_secret=AbC.dEf~GhI-JkL_MnO.pQr",
+      "expected": "client_secret=[REDACTED:secret]",
+      "redacted": true
+    },
+    {
+      "name": "unterminated certificate stays linear and unredacted",
+      "input": "-----BEGIN CERTIFICATE-----\nMIIBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\n(no end)",
+      "expected": "-----BEGIN CERTIFICATE-----\nMIIBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\n(no end)",
+      "redacted": false
+    },
+    {
+      "name": "redis URL with an empty user",
+      "input": "REDIS_URL=redis://:s3cr3tPassw0rd@cache.example.com:6379",
+      "expected": "REDIS_URL=redis://:[REDACTED:db_password]@cache.example.com:6379",
+      "redacted": true
+    },
+    {
+      "name": "pem blocks pair by label; a stray BEGIN before a full block is kept",
+      "input": "x -----BEGIN A----- stray -----BEGIN B-----\nbody\n-----END B----- y -----END C-----",
+      "expected": "x -----BEGIN A----- stray [REDACTED:pem] y -----END C-----",
+      "redacted": true
+    },
+    {
+      "name": "two pem blocks with the same label",
+      "input": "-----BEGIN CERTIFICATE-----\nAAA\n-----END CERTIFICATE-----\nand\n-----BEGIN CERTIFICATE-----\nBBB\n-----END CERTIFICATE-----",
+      "expected": "[REDACTED:pem]\nand\n[REDACTED:pem]",
+      "redacted": true
+    }
+  ]
+}

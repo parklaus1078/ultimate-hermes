@@ -21,7 +21,7 @@ type RemoteAuthOptions = {
   verifyAccessToken?: AccessTokenVerifier;
 };
 
-function isLoopbackHost(host: string): boolean {
+export function isLoopbackHost(host: string): boolean {
   return host === "127.0.0.1" || host === "localhost" || host === "::1";
 }
 
@@ -267,7 +267,7 @@ export function requireScopes(requiredScopes: readonly string[]) {
 
 export const requireLifeArchiveAdmin = requireScopes([LIFE_ARCHIVE_ADMIN_SCOPE]);
 
-const writeMcpTools = new Set(["capture_event", "link_source"]);
+const writeMcpTools = new Set(["capture_event", "link_source", "save_checkpoint", "update_core_memory"]);
 
 function requestsWriteMcpTool(body: unknown): boolean {
   if (Array.isArray(body)) return body.some(requestsWriteMcpTool);

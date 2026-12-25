@@ -1,0 +1,15 @@
+# Weekly full Life Archive export (integrity backstop), Sundays 03:30 local time.
+# Install: replace __HOME__ with your home directory, then add the lines with `crontab -e`.
+# Prerequisites (docs/export.md):
+#   npm run build && scripts/install_life_archive_cli.sh   (creates ~/.hermes/bin/life-archive-cli)
+#   HERMES_RUNTIME_DATABASE_URL in ~/.hermes/.env (chmod 600); for --with-blobs also
+#   LIFE_ARCHIVE_BLOB_STORE and its LIFE_ARCHIVE_S3_* (or LIFE_ARCHIVE_BLOB_LOCAL_DIR) values
+#   mkdir -p ~/.hermes/logs ~/LifeArchiveBackups && chmod 700 ~/LifeArchiveBackups
+# Each run writes a new dated directory (the export refuses a non-empty one) and then verifies it
+# whenever a manifest was written (also after an export that reported missing or corrupt blobs);
+# the log is ~/.hermes/logs/life-archive-export.log. The export contains EVERYTHING, legal_sensitive
+# included: keep the backup directory on an encrypted disk, or add --exclude-sensitivity legal_sensitive.
+# Old exports are never deleted by this job.
+PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin
+LIFE_ARCHIVE_CLI=__HOME__/.hermes/bin/life-archive-cli
+30 3 * * 0 D="__HOME__/LifeArchiveBackups/$(date +\%Y-\%m-\%d)"; ( umask 077; "$LIFE_ARCHIVE_CLI" life export --out "$D" --with-blobs; [ -f "$D/manifest.json" ] && "$LIFE_ARCHIVE_CLI" life export verify "$D" ) >> __HOME__/.hermes/logs/life-archive-export.log 2>&1
